@@ -52,25 +52,27 @@ SORTS = {
     "title_desc": "c.title COLLATE NOCASE DESC",
 }
 
-_placeholder_conn: Optional[sqlite3.Connection] = None
-
-
 def _placeholder_db() -> sqlite3.Connection:
-    global _placeholder_conn
-    if _placeholder_conn is None:
-        c = sqlite3.connect(":memory:", check_same_thread=False)
-        c.row_factory = sqlite3.Row
-        c.executescript(SCHEMA)
-        c.executemany(
-            "INSERT INTO credentials(id,title,description,type,level,duration_minutes,url)"
-            " VALUES(?,?,?,?,?,?,NULL)",
-            [(f"placeholder_{i}", t, "Placeholder description. Replace by filling credentials.db.", k, l, m)
-             for i, (t, k, l, m) in enumerate(PLACEHOLDERS, 1)],
-        )
-        c.execute("INSERT INTO credentials_fts(id,title,description)"
-                  " SELECT id,title,description FROM credentials")
-        _placeholder_conn = c
-    return _placeholder_conn
+    """Build a fresh in-memory placeholder database for this request.
+
+    A single shared connection is not safe here: endpoint handlers run in a
+    thread pool, and sqlite3 caches prepared statements per connection, so two
+    concurrent queries with the same SQL text (different bound params) can
+    consume each other's cursor and return no rows. Seeding these 8 demo rows
+    costs microseconds, so isolate the connection instead of sharing it.
+    """
+    c = sqlite3.connect(":memory:", check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.executescript(SCHEMA)
+    c.executemany(
+        "INSERT INTO credentials(id,title,description,type,level,duration_minutes,url)"
+        " VALUES(?,?,?,?,?,?,NULL)",
+        [(f"placeholder_{i}", t, "Placeholder description. Replace by filling credentials.db.", k, l, m)
+         for i, (t, k, l, m) in enumerate(PLACEHOLDERS, 1)],
+    )
+    c.execute("INSERT INTO credentials_fts(id,title,description)"
+              " SELECT id,title,description FROM credentials")
+    return c
 
 
 def get_db():
